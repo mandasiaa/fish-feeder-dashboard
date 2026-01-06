@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fish Feeder Control</title>
+    
+    <style>
+        :root {
+            --primary-color: #0288d1;
+            --bg-color: #e3f2fd;
+            --card-bg: #ffffff;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* --- CONTAINER UTAMA --- */
+        .container {
+            width: 100%;
+            max-width: 400px;
+            padding: 20px;
+        }
+
+        /* --- CARD STYLE --- */
+        .card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 25px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            text-align: center;
+            margin-bottom: 20px;
+            transition: transform 0.2s;
+        }
+        
+        h2 { margin-top: 0; color: #333; }
+        p { color: #666; margin-bottom: 20px; }
+
+        /* --- FORM ELEMENTS --- */
+        input {
+            width: 80%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            outline: none;
+        }
+        input:focus { border-color: var(--primary-color); }
+
+        button {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 14px 20px;
+            border-radius: 50px;
+            font-size: 16px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #0277bd; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+
+        /* --- MONITORING STYLE --- */
+        .monitor-val {
+            font-size: 3rem;
+            font-weight: 800;
+            color: var(--primary-color);
+            display: block;
+        }
+        .monitor-unit { font-size: 1.2rem; color: #888; }
+
+        /* --- SCHEDULER STYLE --- */
+        .time-inputs {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .time-inputs input { width: 50px; text-align: center; }
+        .colon { font-size: 24px; font-weight: bold; color: #333; }
+
+        /* --- UTILS --- */
+        .hidden { display: none !important; }
+        .error-msg { color: red; font-size: 14px; margin-top: 10px; }
+        
+        /* Loading Spinner Kecil */
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid var(--primary-color);
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            vertical-align: middle;
+            margin-right: 10px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        
+        <div id="loginSection" class="card">
+            <h2>🔐 Login Dashboard</h2>
+            <p>Masukkan akun Fish Feeder Anda</p>
+            <input type="email" id="emailInput" placeholder="Email (contoh: alat@fishfeeder.com)">
+            <input type="password" id="passInput" placeholder="Password">
+            <button id="btnLogin">MASUK</button>
+            <div id="loginError" class="error-msg"></div>
+        </div>
+
+        <div id="dashboardSection" class="hidden">
+            <div class="card" style="background: linear-gradient(135deg, #0288d1, #26c6da); color: white;">
+                <h2 style="color: white; margin-bottom: 5px;">🐟 Fish Feeder</h2>
+                <div style="font-size: 0.9rem; opacity: 0.9;">IoT Smart System</div>
+                <div style="margin-top: 15px; font-size: 0.8rem;">Status: <span id="connStatus">Connected ✅</span></div>
+            </div>
+
+            <div class="card">
+                <h3>Sisa Pakan</h3>
+                <span id="beratText" class="monitor-val">--</span>
+                <span class="monitor-unit">Gram</span>
+            </div>
+
+            <div class="card">
+                <h3>Kontrol Manual</h3>
+                <p>Tekan untuk memberi pakan sekarang</p>
+                <button id="btnFeed">BERI PAKAN 🍖</button>
+            </div>
+
+            <div class="card">
+                <h3>Jadwal Otomatis</h3>
+                <div class="time-inputs">
+                    <input type="number" id="inputJam" placeholder="07" min="0" max="23">
+                    <span class="colon">:</span>
+                    <input type="number" id="inputMenit" placeholder="00" min="0" max="59">
+                </div>
+                <button id="btnSaveSchedule" style="background-color: #43a047;">SIMPAN JADWAL</button>
+                <div id="saveMsg" style="margin-top:10px; font-size:0.9rem; color:green;"></div>
+            </div>
+
+            <button id="btnLogout" style="background-color: #ef5350; margin-top: 20px;">Keluar / Logout</button>
+        </div>
+
+    </div>
+
+    <script type="module">
+        // Import Firebase SDK
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } 
+            from "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js";
+        import { getDatabase, ref, set, onValue } 
+            from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
+
+        // --- KONFIGURASI KAMU (SUDAH DIISI) ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyBfCCztYOk9e7IVRLmXojI34J0qOLOk3qY",
+            authDomain: "iot-fish-feeder-3e736.firebaseapp.com",
+            databaseURL: "https://iot-fish-feeder-3e736-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "iot-fish-feeder-3e736",
+            storageBucket: "iot-fish-feeder-3e736.appspot.com",
+            messagingSenderId: "221469655062",
+            appId: "1:221469655062:web:b123456789abcdef" // Placeholder ID, tidak masalah untuk fungsi DB
+        };
+
+        // Init App
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getDatabase(app);
+
+        // Referensi Database
+        const beratRef = ref(db, 'monitoring/berat_pakan');
+        const triggerRef = ref(db, 'control/trigger_feed');
+        const jamRef = ref(db, 'control/jadwal_jam');
+        const menitRef = ref(db, 'control/jadwal_menit');
+
+        // --- ELEMENT UI ---
+        const loginSection = document.getElementById('loginSection');
+        const dashboardSection = document.getElementById('dashboardSection');
+        const emailInput = document.getElementById('emailInput');
+        const passInput = document.getElementById('passInput');
+        const btnLogin = document.getElementById('btnLogin');
+        const loginError = document.getElementById('loginError');
+
+        // --- AUTHENTICATION LOGIC ---
+        
+        // Cek status login saat web dibuka
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                // User sudah login
+                showDashboard();
+            } else {
+                // User belum login
+                showLogin();
+            }
+        });
+
+        btnLogin.addEventListener('click', () => {
+            const email = emailInput.value;
+            const pass = passInput.value;
+
+            btnLogin.innerText = "Loading...";
+            
+            signInWithEmailAndPassword(auth, email, pass)
+                .then((userCredential) => {
+                    // Berhasil login, onAuthStateChanged akan menanganinya
+                    btnLogin.innerText = "MASUK";
+                })
+                .catch((error) => {
+                    console.error(error);
+                    loginError.innerText = "Gagal: Email atau Password Salah!";
+                    btnLogin.innerText = "MASUK";
+                });
+        });
+
+        document.getElementById('btnLogout').addEventListener('click', () => {
+            signOut(auth).then(() => {
+                location.reload();
+            });
+        });
+
+        function showLogin() {
+            loginSection.classList.remove('hidden');
+            dashboardSection.classList.add('hidden');
+        }
+
+        function showDashboard() {
+            loginSection.classList.add('hidden');
+            dashboardSection.classList.remove('hidden');
+
+            // --- DATABASE LISTENER (Baru jalan setelah login) ---
+            
+            // 1. Baca Berat Realtime
+            onValue(beratRef, (snap) => {
+                const val = snap.val();
+                document.getElementById('beratText').innerText = (val !== null) ? val : "0.0";
+            });
+
+            // 2. Baca Jadwal Tersimpan
+            onValue(jamRef, (snap) => { if(snap.exists()) document.getElementById('inputJam').value = snap.val(); });
+            onValue(menitRef, (snap) => { if(snap.exists()) document.getElementById('inputMenit').value = snap.val(); });
+        }
+
+        // --- CONTROL LOGIC ---
+
+        // Tombol Feed Manual
+        document.getElementById('btnFeed').addEventListener('click', () => {
+            const btn = document.getElementById('btnFeed');
+            btn.disabled = true;
+            btn.innerText = "MENGIRIM...";
+            
+            set(triggerRef, true)
+            .then(() => {
+                setTimeout(() => {
+                    btn.disabled = false;
+                    btn.innerText = "BERI PAKAN 🍖";
+                }, 2000); // Tahan tombol 2 detik
+            })
+            .catch((err) => alert("Gagal kirim perintah: " + err));
+        });
+
+        // Tombol Simpan Jadwal
+        document.getElementById('btnSaveSchedule').addEventListener('click', () => {
+            const j = parseInt(document.getElementById('inputJam').value);
+            const m = parseInt(document.getElementById('inputMenit').value);
+            const msg = document.getElementById('saveMsg');
+
+            if (!isNaN(j) && !isNaN(m) && j>=0 && j<=23 && m>=0 && m<=59) {
+                set(jamRef, j);
+                set(menitRef, m);
+                msg.innerText = "Jadwal berhasil disimpan! ✅";
+                setTimeout(() => msg.innerText = "", 3000);
+            } else {
+                alert("Jam (0-23) atau Menit (0-59) tidak valid!");
+            }
+        });
+
+    </script>
+</body>
+</html>
